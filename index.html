@@ -1,0 +1,2328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TripSplit — Shared Tour Registration, Multi-Stop Route & Smart Expense Splitter</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+    }
+    .tab-scroll::-webkit-scrollbar {
+      display: none;
+    }
+    .tab-scroll {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade {
+      animation: fadeIn 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- Travel-Themed Gradient Header -->
+  <header class="bg-gradient-to-r from-sky-900 via-teal-800 to-emerald-800 text-white shadow-lg sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-4 py-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <!-- Brand & Active Trip Info -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center text-xl shadow-inner border border-white/20">
+            🧭
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-lg sm:text-xl font-extrabold tracking-tight">TripSplit</h1>
+              <span id="trip-status-badge" class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-100 border border-emerald-300/30">
+                Active Trip
+              </span>
+              <span id="sync-mode-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/15 text-sky-100 border border-white/20">
+                Connecting...
+              </span>
+            </div>
+            <p id="header-trip-subtitle" class="text-xs text-sky-100/90 truncate max-w-[240px] sm:max-w-md">
+              Register a new tour, join via invite code, or load the demo trip
+            </p>
+          </div>
+        </div>
+
+        <!-- Role Switcher, Sync & Demo Loader -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div id="user-switcher-wrap" class="hidden items-center gap-1.5 bg-white/10 border border-white/20 rounded-lg px-2.5 py-1 text-xs">
+            <span class="text-sky-200 hidden sm:inline">Viewing as:</span>
+            <select id="active-user-select" class="bg-transparent font-semibold text-white focus:outline-none cursor-pointer">
+            </select>
+          </div>
+
+          <button id="btn-sync-state" title="Sync latest group changes" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-medium flex items-center gap-1.5 transition">
+            <span>🔄</span>
+            <span class="hidden sm:inline">Sync</span>
+          </button>
+
+          <button id="btn-load-demo" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-900 font-semibold text-xs shadow transition">
+            ✨ Load Demo Trip
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="mt-3.5 flex items-center gap-1.5 overflow-x-auto tab-scroll pb-0.5">
+        <button data-tab="register" class="nav-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-white text-teal-900 shadow-sm">
+          1. Register / Pass
+        </button>
+        <button data-tab="group" class="nav-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition text-sky-100 hover:bg-white/10">
+          2. Group & Join/Leave <span id="badge-members" class="ml-1 px-1.5 py-0.2 rounded-full text-[11px] bg-white/20">0</span>
+        </button>
+        <button data-tab="route" class="nav-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition text-sky-100 hover:bg-white/10">
+          3. Multi-Stop Route <span id="badge-stops" class="ml-1 px-1.5 py-0.2 rounded-full text-[11px] bg-white/20">0</span>
+        </button>
+        <button data-tab="expenses" class="nav-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition text-sky-100 hover:bg-white/10">
+          4. Expenses & Balances <span id="badge-expenses" class="ml-1 px-1.5 py-0.2 rounded-full text-[11px] bg-white/20">0</span>
+        </button>
+        <button data-tab="settlement" class="nav-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition text-sky-100 hover:bg-white/10">
+          5. Analysis & Settlement
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Live Balances Ribbon -->
+  <div id="live-balances-bar" class="hidden bg-white border-b border-slate-200 shadow-sm">
+    <div class="max-w-6xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        Live Net Balances:
+      </div>
+      <div id="live-balances-list" class="flex flex-wrap items-center gap-2"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-xl border border-slate-700"></div>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6 sm:py-8">
+
+    <!-- ========================================================= -->
+    <!-- TAB 1: TOUR & TRAVEL REGISTRATION + JOIN CODE LOADER      -->
+    <!-- ========================================================= -->
+    <section id="tab-register" class="tab-panel animate-fade space-y-6">
+      <div class="max-w-2xl mx-auto bg-white rounded-2xl shadow-sm border border-sky-200 p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-sky-700">Invited by a friend?</span>
+          <p class="text-xs text-slate-600">Enter a shared Trip Join Code (e.g., <code class="font-mono font-bold">TRIP-8421</code>) to open that group trip.</p>
+        </div>
+        <div class="flex gap-2 shrink-0">
+          <input id="join-code-lookup-input" type="text" placeholder="TRIP-XXXX"
+            class="w-32 rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono uppercase focus:ring-2 focus:ring-sky-500 focus:outline-none" />
+          <button id="btn-join-by-code" type="button"
+            class="px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold transition">
+            Open Trip
+          </button>
+        </div>
+      </div>
+
+      <div id="registration-card-wrap" class="max-w-2xl mx-auto bg-white rounded-2xl shadow-md border border-slate-200/80 overflow-hidden">
+        <div class="bg-gradient-to-r from-sky-50 to-teal-50 px-6 py-5 border-b border-slate-200/70">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-teal-700">New Expedition Setup</span>
+              <h2 class="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">Tour & Travel Registration</h2>
+            </div>
+            <span class="text-3xl">✈️</span>
+          </div>
+          <p class="text-xs sm:text-sm text-slate-600 mt-1">
+            Register your trip details to generate a shareable group invite link, multi-stop route planner, and live expense ledger.
+          </p>
+        </div>
+
+        <form id="tour-registration-form" novalidate class="p-6 space-y-5">
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+            <div class="sm:col-span-6">
+              <label for="reg-name" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Full Name <span class="text-rose-500">*</span>
+              </label>
+              <input id="reg-name" type="text" required placeholder="e.g., Aarav Sharma"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition" />
+              <p id="err-name" class="hidden text-xs text-rose-600 mt-1">Please enter your full name.</p>
+            </div>
+
+            <div class="sm:col-span-3">
+              <label for="reg-age" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Age <span class="text-rose-500">*</span>
+              </label>
+              <input id="reg-age" type="number" min="1" max="120" required placeholder="24"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition" />
+              <p id="err-age" class="hidden text-xs text-rose-600 mt-1">Age must be 1–120.</p>
+            </div>
+
+            <div class="sm:col-span-3">
+              <label for="reg-gender" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Gender <span class="text-rose-500">*</span>
+              </label>
+              <select id="reg-gender" required
+                class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition">
+                <option value="">Select</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+                <option value="Prefer not to say">Prefer not to say</option>
+              </select>
+              <p id="err-gender" class="hidden text-xs text-rose-600 mt-1">Select a gender.</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+            <div class="sm:col-span-8">
+              <label for="reg-trip-name" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Trip Name <span class="text-slate-400 font-normal">(Optional)</span>
+              </label>
+              <input id="reg-trip-name" type="text" placeholder="e.g., Golden Triangle & Desert Circuit"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition" />
+            </div>
+
+            <div class="sm:col-span-4">
+              <label for="reg-currency" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Base Currency
+              </label>
+              <select id="reg-currency"
+                class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition">
+                <option value="INR">INR (₹)</option>
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+                <option value="GBP">GBP (£)</option>
+                <option value="JPY">JPY (¥)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="reg-origin" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Starting Location <span class="text-rose-500">*</span>
+              </label>
+              <input id="reg-origin" type="text" required placeholder="e.g., New Delhi"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition" />
+              <p id="err-origin" class="hidden text-xs text-rose-600 mt-1">Starting location is required.</p>
+            </div>
+
+            <div>
+              <label for="reg-destination" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Destination <span class="text-rose-500">*</span>
+              </label>
+              <input id="reg-destination" type="text" required placeholder="e.g., Udaipur"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition" />
+              <p id="err-destination" class="hidden text-xs text-rose-600 mt-1">Destination is required.</p>
+            </div>
+          </div>
+
+          <div>
+            <label for="reg-stopovers" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+              Via / Stopovers <span class="text-slate-400 font-normal">(Optional, comma-separated)</span>
+            </label>
+            <input id="reg-stopovers" type="text" placeholder="e.g., Jaipur, Agra"
+              class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition" />
+            <p class="text-[11px] text-slate-500 mt-1">Each stopover automatically creates a leg in the Multi-Stop Route planner where you can set travel modes and schedules.</p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label for="reg-start-date" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Preferred Travel Date <span class="text-rose-500">*</span>
+              </label>
+              <input id="reg-start-date" type="date" required
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition" />
+              <p id="err-start-date" class="hidden text-xs text-rose-600 mt-1">Select a start date.</p>
+            </div>
+
+            <div>
+              <label for="reg-end-date" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Return / End Date
+              </label>
+              <input id="reg-end-date" type="date"
+                class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition" />
+            </div>
+
+            <div>
+              <label for="reg-default-mode" class="block text-xs font-semibold uppercase tracking-wide text-slate-700 mb-1.5">
+                Primary Travel Mode
+              </label>
+              <select id="reg-default-mode"
+                class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 transition">
+                <option value="Car">🚗 Car</option>
+                <option value="Cab">🚕 Cab</option>
+                <option value="Train">🚆 Train</option>
+                <option value="Bus">🚌 Bus</option>
+                <option value="Flight">✈️ Flight</option>
+                <option value="Bike / Two-Wheeler">🏍️ Bike / Two-Wheeler</option>
+                <option value="Walking">🥾 Walking</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="pt-2">
+            <button type="submit"
+              class="w-full bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white font-bold py-3 px-6 rounded-xl shadow-md hover:shadow-lg transition text-sm sm:text-base">
+              Submit Tour Details
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Confirmation Summary Card -->
+      <div id="confirmation-card-wrap" class="hidden max-w-2xl mx-auto bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden animate-fade">
+        <div class="bg-gradient-to-r from-emerald-700 via-teal-700 to-sky-800 px-6 py-5 text-white flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider bg-white/15 px-2.5 py-0.5 rounded-full">
+              ✅ Registration Confirmed
+            </span>
+            <h2 id="conf-trip-title" class="text-xl sm:text-2xl font-extrabold mt-1.5">Trip Summary Pass</h2>
+          </div>
+          <div class="text-right">
+            <div class="text-[11px] uppercase tracking-wider text-teal-200">Join Code</div>
+            <div id="conf-join-code" class="text-lg font-mono font-extrabold tracking-widest bg-black/25 px-3 py-1 rounded-lg border border-white/20">
+              TRIP-0000
+            </div>
+          </div>
+        </div>
+
+        <div class="p-6 space-y-5">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-sm">
+            <div>
+              <span class="text-[11px] font-semibold uppercase text-slate-400 block">Trip Admin</span>
+              <span id="conf-name" class="font-bold text-slate-800">—</span>
+            </div>
+            <div>
+              <span class="text-[11px] font-semibold uppercase text-slate-400 block">Age / Gender</span>
+              <span id="conf-age-gender" class="font-semibold text-slate-700">—</span>
+            </div>
+            <div>
+              <span class="text-[11px] font-semibold uppercase text-slate-400 block">Base Currency</span>
+              <span id="conf-currency" class="font-bold text-teal-700">—</span>
+            </div>
+            <div>
+              <span class="text-[11px] font-semibold uppercase text-slate-400 block">Starting Location</span>
+              <span id="conf-origin" class="font-bold text-slate-800">—</span>
+            </div>
+            <div>
+              <span class="text-[11px] font-semibold uppercase text-slate-400 block">Destination</span>
+              <span id="conf-destination" class="font-bold text-slate-800">—</span>
+            </div>
+            <div>
+              <span class="text-[11px] font-semibold uppercase text-slate-400 block">Travel Dates</span>
+              <span id="conf-dates" class="font-semibold text-slate-700">—</span>
+            </div>
+            <div class="col-span-2 sm:col-span-3 pt-2 border-t border-slate-200/80">
+              <span class="text-[11px] font-semibold uppercase text-slate-400 block">Via / Stopovers</span>
+              <span id="conf-stopovers" class="font-medium text-slate-700">—</span>
+            </div>
+          </div>
+
+          <div class="bg-sky-50/80 border border-sky-200 rounded-xl p-4">
+            <label class="block text-xs font-bold uppercase tracking-wider text-sky-900 mb-1.5">
+              🔗 Shareable Group Invite Link (Travel Alongside)
+            </label>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="conf-share-link" type="text" readonly
+                class="flex-1 bg-white border border-sky-200 rounded-lg px-3 py-2 text-xs font-mono text-slate-700 focus:outline-none" />
+              <button id="btn-copy-link" type="button"
+                class="bg-sky-700 hover:bg-sky-800 text-white text-xs font-semibold px-4 py-2 rounded-lg transition shrink-0">
+                Copy Invite Link
+              </button>
+            </div>
+            <p class="text-[11px] text-sky-800/80 mt-1.5">
+              Share this link or join code with trip members so everyone sees route and expense updates in sync.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-copy-summary" type="button"
+                class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
+                📋 Copy Summary
+              </button>
+              <button id="btn-download-summary" type="button"
+                class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition">
+                ⬇️ Download .TXT
+              </button>
+              <button id="btn-register-another" type="button"
+                class="px-3.5 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 transition">
+                ➕ Register Another Trip
+              </button>
+            </div>
+
+            <button type="button" onclick="switchTab('group')"
+              class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow transition">
+              Manage Group & Route →
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 2: GROUP MANAGEMENT, ROLES & JOIN / EXIT AT ANY TIME  -->
+    <!-- ========================================================= -->
+    <section id="tab-group" class="tab-panel hidden animate-fade space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 h-fit">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-base font-bold text-slate-900">Join Ongoing Trip</h3>
+            <span class="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded text-slate-600" id="group-join-code-pill">Code: —</span>
+          </div>
+          <p class="text-xs text-slate-500 mb-4">
+            Co-travelers can join at any point. Their <strong>Join Date & Time</strong> is recorded so they are only charged for expenses on or after joining.
+          </p>
+
+          <form id="join-trip-form" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Traveler Full Name *</label>
+              <input id="join-name" type="text" required placeholder="e.g., Priya Verma"
+                class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Age *</label>
+                <input id="join-age" type="number" min="1" max="120" required value="23"
+                  class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Gender</label>
+                <select id="join-gender" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none">
+                  <option value="Female">Female</option>
+                  <option value="Male">Male</option>
+                  <option value="Other">Other</option>
+                  <option value="Prefer not to say">Prefer not to say</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Join Date & Time *</label>
+                <input id="join-datetime" type="datetime-local" required
+                  class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Joining At Stop</label>
+                <select id="join-stop-select" class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none">
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+              <select id="join-role" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none">
+                <option value="Member">Member</option>
+                <option value="Trip Admin">Trip Admin</option>
+              </select>
+            </div>
+
+            <button type="submit" id="btn-join-submit"
+              class="w-full bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2.5 rounded-xl text-sm shadow-sm transition">
+              + Add / Join Traveler to Trip
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Travelers Roster & Join/Exit Timeline</h3>
+              <p class="text-xs text-slate-500">Mark a traveler as left/inactive at any timestamp; later expenses automatically exclude them.</p>
+            </div>
+            <button id="btn-copy-link-group" type="button"
+              class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition">
+              🔗 Copy Share Link
+            </button>
+          </div>
+
+          <div id="members-list-container" class="space-y-3"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 3: MULTI-STOP ROUTE & MODE OF TRAVEL PLANNER          -->
+    <!-- ========================================================= -->
+    <section id="tab-route" class="tab-panel hidden animate-fade space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-900">Shared Multi-Stop Itinerary & Travel Modes</h2>
+            <p class="text-xs sm:text-sm text-slate-500">
+              Add intermediate stops anywhere in the sequence, reorder legs, set arrival/departure schedules, and assign specific transport modes between consecutive stops.
+            </p>
+          </div>
+          <button id="btn-open-add-stop" type="button"
+            class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition">
+            + Add Stop / Insert in Middle
+          </button>
+        </div>
+
+        <div id="stop-editor-box" class="hidden mt-4 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 id="stop-editor-title" class="text-sm font-bold text-slate-800">Add New Stop</h4>
+            <button type="button" id="btn-close-stop-editor" class="text-xs text-slate-500 hover:text-slate-800">✕ Close</button>
+          </div>
+          <input type="hidden" id="edit-stop-index" value="-1" />
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-4">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">City / Stop Name *</label>
+              <input id="stop-name-input" type="text" placeholder="e.g., Pushkar"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+            </div>
+            <div class="sm:col-span-3">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Insert Position</label>
+              <select id="stop-position-select" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm bg-white">
+              </select>
+            </div>
+            <div class="sm:col-span-3">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Planned Arrival / Dep.</label>
+              <input id="stop-datetime-input" type="datetime-local"
+                class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs bg-white" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Stay Duration</label>
+              <input id="stop-duration-input" type="text" placeholder="e.g., 1 Night"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+            </div>
+            <div class="sm:col-span-12">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Stop Notes / Activities</label>
+              <input id="stop-notes-input" type="text" placeholder="e.g., Sunrise trek, hotel check-in, local street food"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+            </div>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button type="button" id="btn-save-stop"
+              class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">
+              Save Stop to Route
+            </button>
+          </div>
+        </div>
+
+        <div id="route-timeline-container" class="mt-6 space-y-1"></div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 4: EXPENSE TRACKING, SPLITS & LATE-JOINER LOGIC       -->
+    <!-- ========================================================= -->
+    <section id="tab-expenses" class="tab-panel hidden animate-fade space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 h-fit">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-base font-bold text-slate-900">Add Trip Expense</h3>
+            <span id="expense-currency-badge" class="text-xs font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200">INR</span>
+          </div>
+
+          <form id="add-expense-form" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Expense Title *</label>
+              <input id="exp-title" type="text" required placeholder="e.g., Jaipur Heritage Stay / Cab Booking"
+                class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Amount *</label>
+                <input id="exp-amount" type="number" step="0.01" min="0.01" required placeholder="0.00"
+                  class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Category *</label>
+                <select id="exp-category" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none">
+                  <option value="Stay">🏨 Stay</option>
+                  <option value="Food">🍽️ Food</option>
+                  <option value="Transport">🚕 Transport</option>
+                  <option value="Activities">🎟️ Activities</option>
+                  <option value="Shopping">🛍️ Shopping</option>
+                  <option value="Other">🧾 Other</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Date & Time *</label>
+                <input id="exp-datetime" type="datetime-local" required
+                  class="w-full rounded-xl border border-slate-300 px-2.5 py-2 text-xs focus:ring-2 focus:ring-teal-500 focus:outline-none" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Paid By *</label>
+                <select id="exp-paid-by" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none">
+                </select>
+              </div>
+            </div>
+
+            <label class="flex items-start gap-2.5 bg-amber-50/70 border border-amber-200/80 rounded-xl p-2.5 cursor-pointer">
+              <input id="exp-is-fixed" type="checkbox" class="mt-0.5 rounded text-teal-600 focus:ring-teal-500" />
+              <span class="text-xs text-amber-900">
+                <strong>Inherent / Fixed Advance Cost</strong> (e.g., pre-booked hotel, rental car, or tickets entered up front)
+              </span>
+            </label>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Split Method</label>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" data-split-type="equal" class="split-type-btn py-2 px-3 rounded-xl text-xs font-bold border border-teal-600 bg-teal-50 text-teal-800">
+                  ⚖️ Equal Split
+                </button>
+                <button type="button" data-split-type="exact" class="split-type-btn py-2 px-3 rounded-xl text-xs font-bold border border-slate-300 bg-white text-slate-600">
+                  🔢 Exact Amounts
+                </button>
+              </div>
+            </div>
+
+            <div class="border border-slate-200 rounded-xl p-3 bg-slate-50/70">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-700">Split Among Participants</span>
+                <span id="admin-override-hint" class="text-[11px] text-slate-500">Auto-filtered by join/leave time</span>
+              </div>
+              <div id="exp-participants-list" class="space-y-2 max-h-52 overflow-y-auto pr-1"></div>
+              <div id="exact-sum-indicator" class="hidden mt-2 pt-2 border-t border-slate-200 text-xs font-semibold flex justify-between">
+                <span>Assigned Sum:</span>
+                <span id="exact-sum-value">0.00</span>
+              </div>
+            </div>
+
+            <button type="submit" id="btn-add-expense-submit"
+              class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 rounded-xl text-sm shadow transition">
+              + Record Expense
+            </button>
+          </form>
+        </div>
+
+        <div class="lg:col-span-7 space-y-6">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">Member Spend & Post-Exit Totals</h3>
+                <p class="text-xs text-slate-500">Shows each person's total consumed expense, total paid, and locked exit total.</p>
+              </div>
+              <button id="btn-close-trip-from-expenses" type="button"
+                class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+                🏁 Close Trip & Settle
+              </button>
+            </div>
+            <div id="member-spend-cards" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+          </div>
+
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-base font-bold text-slate-900">Expense Ledger</h3>
+              <span id="ledger-total-pill" class="text-xs font-bold bg-slate-100 text-slate-700 px-2.5 py-1 rounded-lg">Total: 0</span>
+            </div>
+            <div id="expense-ledger-list" class="space-y-3"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 5: END-OF-TRIP ANALYSIS & MINIMIZED SETTLEMENT PLAN   -->
+    <!-- ========================================================= -->
+    <section id="tab-settlement" class="tab-panel hidden animate-fade space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-lg sm:text-xl font-bold text-slate-900">End-of-Trip Analytics & Debt Simplification</h2>
+          <p id="settlement-banner-desc" class="text-xs sm:text-sm text-slate-500">
+            Close the trip to lock expenses and generate the final settlement transactions, category charts, and daily spend trends.
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-toggle-close-trip" type="button"
+            class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow transition">
+            🏁 Close Trip & Generate Final Report
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <span class="text-xs font-semibold uppercase text-slate-400">Total Trip Cost</span>
+          <div id="kpi-total-cost" class="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">—</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <span class="text-xs font-semibold uppercase text-slate-400">Avg. Per-Person Spend</span>
+          <div id="kpi-per-person" class="text-xl sm:text-2xl font-extrabold text-teal-700 mt-1">—</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <span class="text-xs font-semibold uppercase text-slate-400">Top Category</span>
+          <div id="kpi-top-category" class="text-xl sm:text-2xl font-extrabold text-sky-700 mt-1">—</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <span class="text-xs font-semibold uppercase text-slate-400">Settlement Transfers</span>
+          <div id="kpi-tx-count" class="text-xl sm:text-2xl font-extrabold text-amber-600 mt-1">—</div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 class="text-sm font-bold text-slate-800 mb-3">Category-Wise Expense Breakdown</h3>
+          <div class="h-64 flex items-center justify-center">
+            <canvas id="chart-category"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 class="text-sm font-bold text-slate-800 mb-3">Day-Wise Spending Trend</h3>
+          <div class="h-64 flex items-center justify-center">
+            <canvas id="chart-daily"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 class="text-sm font-bold text-slate-800 mb-3">Paid vs. Actually Consumed (Per Person)</h3>
+          <div class="h-60 mb-4">
+            <canvas id="chart-paid-consumed"></canvas>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-slate-200 text-slate-500 uppercase">
+                  <th class="py-2">Traveler</th>
+                  <th class="py-2">Status</th>
+                  <th class="py-2 text-right">Total Paid</th>
+                  <th class="py-2 text-right">Consumed</th>
+                  <th class="py-2 text-right">Net Balance</th>
+                </tr>
+              </thead>
+              <tbody id="settlement-comparison-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm h-fit">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-bold text-slate-800">Minimized Settlement Plan</h3>
+            <span class="text-[11px] font-semibold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">
+              Debt Simplified
+            </span>
+          </div>
+          <p class="text-xs text-slate-500 mb-4">
+            Minimum number of direct transfers required to settle all balances to zero.
+          </p>
+          <div id="settlement-transactions-list" class="space-y-3"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Exit Member Modal -->
+  <div id="exit-modal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Mark Traveler as Left / Inactive</h3>
+        <button type="button" onclick="closeExitModal()" class="text-slate-400 hover:text-slate-700">✕</button>
+      </div>
+      <p id="exit-modal-desc" class="text-xs text-slate-600">
+        Choose the exact date/time and stopover where this traveler exits the trip. They will not be charged for expenses after this point.
+      </p>
+      <input type="hidden" id="exit-member-id" />
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Leave Date & Time *</label>
+        <input id="exit-datetime-input" type="datetime-local"
+          class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Exiting At Stopover</label>
+        <select id="exit-stop-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"></select>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" onclick="closeExitModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700">
+          Cancel
+        </button>
+        <button type="button" id="btn-confirm-exit" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">
+          Confirm Exit & Lock Expenses
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase Modular SDK (v10) + Application Logic -->
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import {
+      getDatabase,
+      ref,
+      set,
+      get,
+      onValue
+    } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
+
+    // =========================================================================
+    // FIREBASE SHARED DATABASE CONFIG FOR PROJECT trip-gdg-2bc86
+    // =========================================================================
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAXG1s4QLOmUCYIisjeyHFlr3GkPgFEwb0",
+      authDomain: "trip-gdg-2bc86.firebaseapp.com",
+      databaseURL: "https://trip-gdg-2bc86-default-rtdb.firebaseio.com",
+      projectId: "trip-gdg-2bc86",
+      storageBucket: "trip-gdg-2bc86.firebasestorage.app",
+      messagingSenderId: "944960183322",
+      appId: "1:944960183322:web:555366952a386115bf45a3",
+      measurementId: "G-PTJGQW68Y6"
+    };
+
+    const isFirebaseConfigured = Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.databaseURL);
+
+    let db = null;
+    let activeTripUnsubscribe = null;
+
+    if (isFirebaseConfigured) {
+      const fbApp = initializeApp(FIREBASE_CONFIG);
+      db = getDatabase(fbApp);
+    }
+
+    // =========================================================================
+    // STATE MANAGEMENT & REAL-TIME SYNC
+    // =========================================================================
+    const STORAGE_KEY = 'tripsplit_active_state_v2';
+
+    const CURRENCY_SYMBOLS = {
+      INR: '₹',
+      USD: '$',
+      EUR: '€',
+      GBP: '£',
+      JPY: '¥'
+    };
+
+    const MODE_ICONS = {
+      'Car': '🚗',
+      'Cab': '🚕',
+      'Bus': '🚌',
+      'Train': '🚆',
+      'Flight': '✈️',
+      'Bike / Two-Wheeler': '🏍️',
+      'Walking': '🥾'
+    };
+
+    const CATEGORY_COLORS = {
+      'Stay': '#0d9488',
+      'Food': '#f59e0b',
+      'Transport': '#0284c7',
+      'Activities': '#8b5cf6',
+      'Shopping': '#ec4899',
+      'Other': '#64748b'
+    };
+
+    let appState = {
+      trip: null,
+      activeUserId: null,
+      currentSplitType: 'equal',
+      settledCheckmarks: {}
+    };
+
+    let categoryChartInstance = null;
+    let dailyChartInstance = null;
+    let paidConsumedChartInstance = null;
+
+    function uid(prefix = 'id') {
+      return `${prefix}_${Math.random().toString(36).slice(2, 9)}`;
+    }
+
+    function formatMoney(amount, currencyCode = appState.trip?.currency || 'INR') {
+      const sym = CURRENCY_SYMBOLS[currencyCode] || currencyCode + ' ';
+      const num = Number(amount || 0);
+      return `${sym}${num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    function formatDateTime(dtStr) {
+      if (!dtStr) return 'Not set';
+      const d = new Date(dtStr);
+      if (isNaN(d.getTime())) return dtStr;
+      return d.toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.add('hidden'), 3200);
+    }
+
+    function subscribeToCloudTrip(joinCode) {
+      if (!isFirebaseConfigured || !db || !joinCode) return;
+      if (activeTripUnsubscribe) {
+        activeTripUnsubscribe();
+        activeTripUnsubscribe = null;
+      }
+
+      const tripRef = ref(db, `trips/${joinCode}`);
+      activeTripUnsubscribe = onValue(tripRef, (snapshot) => {
+        if (snapshot.exists()) {
+          const remoteData = snapshot.val();
+          if (remoteData.trip) {
+            appState.trip = remoteData.trip;
+            if (remoteData.settledCheckmarks) {
+              appState.settledCheckmarks = remoteData.settledCheckmarks;
+            }
+            if (!appState.trip.members.some(m => m.id === appState.activeUserId)) {
+              appState.activeUserId = appState.trip.members[0]?.id || null;
+            }
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (_) {}
+            renderAll();
+          }
+        }
+      });
+    }
+
+    async function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+      } catch (e) {
+        console.warn('Local storage save skipped:', e);
+      }
+
+      if (isFirebaseConfigured && db && appState.trip?.joinCode) {
+        try {
+          await set(ref(db, `trips/${appState.trip.joinCode}`), {
+            trip: appState.trip,
+            settledCheckmarks: appState.settledCheckmarks || {},
+            updatedAt: Date.now()
+          });
+        } catch (err) {
+          console.error('Firebase write error:', err);
+          showToast('⚠️ Could not sync to cloud database. Check Firebase Realtime DB rules.');
+        }
+      }
+    }
+
+    async function loadState(targetJoinCode = null) {
+      if (isFirebaseConfigured && db) {
+        const codeToLoad =
+          targetJoinCode ||
+          new URLSearchParams(window.location.search).get('join') ||
+          JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')?.trip?.joinCode;
+
+        if (codeToLoad) {
+          const snap = await get(ref(db, `trips/${codeToLoad}`));
+          if (snap.exists()) {
+            const data = snap.val();
+            appState.trip = data.trip;
+            appState.settledCheckmarks = data.settledCheckmarks || {};
+            if (!appState.trip.members.some(m => m.id === appState.activeUserId)) {
+              appState.activeUserId = appState.trip.members[0]?.id || null;
+            }
+            subscribeToCloudTrip(codeToLoad);
+            return true;
+          } else if (targetJoinCode) {
+            return false;
+          }
+        }
+      }
+
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.trip) {
+            appState = parsed;
+            if (isFirebaseConfigured && appState.trip.joinCode) {
+              subscribeToCloudTrip(appState.trip.joinCode);
+            }
+            return true;
+          }
+        }
+      } catch (e) {
+        console.warn('Storage load skipped:', e);
+      }
+      return false;
+    }
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === STORAGE_KEY && e.newValue) {
+        appState = JSON.parse(e.newValue);
+        renderAll();
+        showToast('🔄 Synced latest trip changes.');
+      }
+    });
+
+    // =========================================================================
+    // TAB NAVIGATION
+    // =========================================================================
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-panel').forEach(panel => {
+        panel.classList.add('hidden');
+      });
+      const target = document.getElementById(`tab-${tabName}`);
+      if (target) target.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        const isActive = btn.dataset.tab === tabName;
+        if (isActive) {
+          btn.className = 'nav-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-white text-teal-900 shadow-sm';
+        } else {
+          btn.className = 'nav-tab px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition text-sky-100 hover:bg-white/10';
+        }
+      });
+
+      if (tabName === 'settlement') {
+        renderSettlementAndCharts();
+      }
+    }
+    window.switchTab = switchTab;
+
+    document.querySelectorAll('.nav-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!appState.trip && btn.dataset.tab !== 'register') {
+          showToast('⚠️ Please register a trip first, enter a join code, or click "Load Demo Trip".');
+          return;
+        }
+        switchTab(btn.dataset.tab);
+      });
+    });
+
+    document.getElementById('btn-join-by-code').addEventListener('click', async () => {
+      const code = document.getElementById('join-code-lookup-input').value.trim().toUpperCase();
+      if (!code) {
+        showToast('⚠️ Enter a Join Code like TRIP-8421.');
+        return;
+      }
+      const found = await loadState(code);
+      if (found) {
+        renderAll();
+        switchTab('group');
+        showToast(`✅ Opened shared trip ${code}!`);
+      } else {
+        showToast(`❌ No trip found with code ${code}.`);
+      }
+    });
+
+    // =========================================================================
+    // CORE FINANCIAL ENGINE
+    // =========================================================================
+    function computeExactEqualSplits(totalAmount, memberIds) {
+      const count = memberIds.length;
+      if (count === 0) return {};
+      const totalCents = Math.round(Number(totalAmount) * 100);
+      const baseCents = Math.floor(totalCents / count);
+      let remainder = totalCents - baseCents * count;
+
+      const splits = {};
+      memberIds.forEach((id) => {
+        const extra = remainder > 0 ? 1 : 0;
+        if (remainder > 0) remainder--;
+        splits[id] = (baseCents + extra) / 100;
+      });
+      return splits;
+    }
+
+    function calculateFinancialSummary() {
+      const trip = appState.trip;
+      if (!trip) return null;
+
+      const stats = {};
+      trip.members.forEach(m => {
+        stats[m.id] = {
+          member: m,
+          paid: 0,
+          consumed: 0,
+          net: 0
+        };
+      });
+
+      let totalCost = 0;
+      const categoryTotals = {};
+      const dailyTotals = {};
+
+      (trip.expenses || []).forEach(exp => {
+        const amt = Number(exp.amount || 0);
+        totalCost += amt;
+
+        categoryTotals[exp.category] = (categoryTotals[exp.category] || 0) + amt;
+
+        const dayKey = (exp.datetime || '').slice(0, 10) || 'Unscheduled';
+        dailyTotals[dayKey] = (dailyTotals[dayKey] || 0) + amt;
+
+        if (stats[exp.paidBy]) {
+          stats[exp.paidBy].paid += amt;
+        }
+
+        Object.entries(exp.splits || {}).forEach(([mId, share]) => {
+          if (stats[mId]) {
+            stats[mId].consumed += Number(share || 0);
+          }
+        });
+      });
+
+      Object.values(stats).forEach(s => {
+        s.paid = Math.round(s.paid * 100) / 100;
+        s.consumed = Math.round(s.consumed * 100) / 100;
+        s.net = Math.round((s.paid - s.consumed) * 100) / 100;
+      });
+
+      const debtors = [];
+      const creditors = [];
+
+      Object.values(stats).forEach(s => {
+        const cents = Math.round(s.net * 100);
+        if (cents < 0) {
+          debtors.push({ id: s.member.id, name: s.member.name, cents: -cents });
+        } else if (cents > 0) {
+          creditors.push({ id: s.member.id, name: s.member.name, cents });
+        }
+      });
+
+      debtors.sort((a, b) => b.cents - a.cents);
+      creditors.sort((a, b) => b.cents - a.cents);
+
+      const transactions = [];
+      let i = 0;
+      let j = 0;
+      while (i < debtors.length && j < creditors.length) {
+        const d = debtors[i];
+        const c = creditors[j];
+        const settledCents = Math.min(d.cents, c.cents);
+
+        if (settledCents > 0) {
+          transactions.push({
+            id: `${d.id}_to_${c.id}`,
+            fromId: d.id,
+            fromName: d.name,
+            toId: c.id,
+            toName: c.name,
+            amount: settledCents / 100
+          });
+        }
+
+        d.cents -= settledCents;
+        c.cents -= settledCents;
+        if (d.cents === 0) i++;
+        if (c.cents === 0) j++;
+      }
+
+      return {
+        totalCost: Math.round(totalCost * 100) / 100,
+        stats,
+        categoryTotals,
+        dailyTotals,
+        transactions
+      };
+    }
+
+    function getCurrentUser() {
+      if (!appState.trip) return null;
+      return appState.trip.members.find(m => m.id === appState.activeUserId) || appState.trip.members[0];
+    }
+
+    function isCurrentUserAdmin() {
+      const u = getCurrentUser();
+      return u && u.role === 'Trip Admin';
+    }
+
+    // =========================================================================
+    // TAB 1: REGISTRATION FORM SUBMISSION & CONFIRMATION CARD
+    // =========================================================================
+    document.getElementById('tour-registration-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const name = document.getElementById('reg-name').value.trim();
+      const ageVal = document.getElementById('reg-age').value.trim();
+      const age = Number(ageVal);
+      const gender = document.getElementById('reg-gender').value;
+      const tripNameInput = document.getElementById('reg-trip-name').value.trim();
+      const currency = document.getElementById('reg-currency').value;
+      const origin = document.getElementById('reg-origin').value.trim();
+      const destination = document.getElementById('reg-destination').value.trim();
+      const stopoversRaw = document.getElementById('reg-stopovers').value.trim();
+      const startDate = document.getElementById('reg-start-date').value;
+      const endDate = document.getElementById('reg-end-date').value || startDate;
+      const defaultMode = document.getElementById('reg-default-mode').value;
+
+      let valid = true;
+      const toggleErr = (id, show) => {
+        document.getElementById(id).classList.toggle('hidden', !show);
+        if (show) valid = false;
+      };
+
+      toggleErr('err-name', !name);
+      toggleErr('err-age', !ageVal || isNaN(age) || age < 1 || age > 120);
+      toggleErr('err-gender', !gender);
+      toggleErr('err-origin', !origin);
+      toggleErr('err-destination', !destination);
+      toggleErr('err-start-date', !startDate);
+
+      if (!valid) {
+        showToast('⚠️ Please fix the highlighted registration fields.');
+        return;
+      }
+
+      const stopoverNames = stopoversRaw
+        ? stopoversRaw.split(',').map(s => s.trim()).filter(Boolean)
+        : [];
+
+      const allStopNames = [origin, ...stopoverNames, destination];
+      const baseStartIso = `${startDate}T08:00`;
+
+      const stops = allStopNames.map((stopTitle, idx) => ({
+        id: uid('stop'),
+        name: stopTitle,
+        datetime: baseStartIso,
+        duration: idx === 0 ? 'Origin' : idx === allStopNames.length - 1 ? 'Final Destination' : '1 Day',
+        notes: idx === 0 ? 'Trip assembly & departure' : '',
+        modeToNext: idx < allStopNames.length - 1 ? defaultMode : null
+      }));
+
+      const adminId = uid('mem');
+      const joinCode = 'TRIP-' + Math.floor(1000 + Math.random() * 9000);
+      const shareUrl = `${window.location.origin}${window.location.pathname}?join=${joinCode}`;
+
+      appState.trip = {
+        id: uid('trip'),
+        name: tripNameInput || `${origin} to ${destination} Expedition`,
+        currency,
+        origin,
+        destination,
+        stopovers: stopoverNames,
+        startDate,
+        endDate,
+        joinCode,
+        shareUrl,
+        isClosed: false,
+        members: [
+          {
+            id: adminId,
+            name,
+            age,
+            gender,
+            role: 'Trip Admin',
+            joinedAt: baseStartIso,
+            joinedStop: origin,
+            leftAt: null,
+            leftStop: null,
+            active: true
+          }
+        ],
+        stops,
+        expenses: []
+      };
+
+      appState.activeUserId = adminId;
+      appState.settledCheckmarks = {};
+      await saveState();
+      subscribeToCloudTrip(joinCode);
+      renderAll();
+      showToast('🎉 Tour registered! Share link and route planner are ready.');
+    });
+
+    function buildSummaryText() {
+      const t = appState.trip;
+      if (!t) return '';
+      const admin = t.members[0];
+      const routeChain = t.stops.map(s => s.name).join(' → ');
+      return [
+        `=== TRIPSPLIT TOUR CONFIRMATION PASS ===`,
+        `Trip Name: ${t.name}`,
+        `Join Code: ${t.joinCode}`,
+        `Organizer (Admin): ${admin.name} (${admin.age}, ${admin.gender})`,
+        `Route: ${routeChain}`,
+        `Travel Dates: ${t.startDate} to ${t.endDate}`,
+        `Base Currency: ${t.currency}`,
+        `Invite Link: ${t.shareUrl}`,
+        `========================================`
+      ].join('\n');
+    }
+
+    document.getElementById('btn-copy-link').addEventListener('click', () => {
+      if (!appState.trip) return;
+      navigator.clipboard?.writeText(appState.trip.shareUrl);
+      showToast('🔗 Shareable invite link copied to clipboard!');
+    });
+
+    document.getElementById('btn-copy-link-group').addEventListener('click', () => {
+      if (!appState.trip) return;
+      navigator.clipboard?.writeText(appState.trip.shareUrl);
+      showToast('🔗 Shareable invite link copied!');
+    });
+
+    document.getElementById('btn-copy-summary').addEventListener('click', () => {
+      navigator.clipboard?.writeText(buildSummaryText());
+      showToast('📋 Tour confirmation summary copied!');
+    });
+
+    document.getElementById('btn-download-summary').addEventListener('click', () => {
+      const blob = new Blob([buildSummaryText()], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${appState.trip.joinCode}_Summary.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('⬇️ Summary file downloaded.');
+    });
+
+    document.getElementById('btn-register-another').addEventListener('click', () => {
+      document.getElementById('confirmation-card-wrap').classList.add('hidden');
+      document.getElementById('registration-card-wrap').classList.remove('hidden');
+      document.getElementById('tour-registration-form').reset();
+    });
+
+    // =========================================================================
+    // TAB 2: GROUP MANAGEMENT
+    // =========================================================================
+    document.getElementById('join-trip-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!appState.trip) return;
+      if (appState.trip.isClosed) {
+        showToast('🔒 Trip is closed. Reopen it in Analysis & Settlement to add members.');
+        return;
+      }
+
+      const name = document.getElementById('join-name').value.trim();
+      const age = Number(document.getElementById('join-age').value);
+      const gender = document.getElementById('join-gender').value;
+      const joinedAt = document.getElementById('join-datetime').value;
+      const joinedStop = document.getElementById('join-stop-select').value;
+      const role = document.getElementById('join-role').value;
+
+      if (!name || !joinedAt) {
+        showToast('⚠️ Please provide traveler name and join date/time.');
+        return;
+      }
+
+      const newMember = {
+        id: uid('mem'),
+        name,
+        age: age || 25,
+        gender,
+        role,
+        joinedAt,
+        joinedStop,
+        leftAt: null,
+        leftStop: null,
+        active: true
+      };
+
+      appState.trip.members.push(newMember);
+      await saveState();
+      renderAll();
+      document.getElementById('join-name').value = '';
+      showToast(`👋 ${name} joined the trip at ${joinedStop}!`);
+    });
+
+    function openExitModal(memberId) {
+      const m = appState.trip.members.find(x => x.id === memberId);
+      if (!m) return;
+      document.getElementById('exit-member-id').value = memberId;
+      document.getElementById('exit-modal-desc').textContent =
+        `Set the exit timestamp and stopover for ${m.name}. Expenses dated after this exit time will automatically exclude ${m.name}.`;
+
+      const defaultExit = new Date().toISOString().slice(0, 16);
+      document.getElementById('exit-datetime-input').value = defaultExit;
+
+      const stopSel = document.getElementById('exit-stop-select');
+      stopSel.innerHTML = appState.trip.stops
+        .map(s => `<option value="${s.name}">${s.name}</option>`)
+        .join('');
+
+      document.getElementById('exit-modal').classList.remove('hidden');
+    }
+    window.openExitModal = openExitModal;
+
+    function closeExitModal() {
+      document.getElementById('exit-modal').classList.add('hidden');
+    }
+    window.closeExitModal = closeExitModal;
+
+    document.getElementById('btn-confirm-exit').addEventListener('click', async () => {
+      const memberId = document.getElementById('exit-member-id').value;
+      const leftAt = document.getElementById('exit-datetime-input').value;
+      const leftStop = document.getElementById('exit-stop-select').value;
+
+      if (!leftAt) {
+        showToast('⚠️ Please select a leave date & time.');
+        return;
+      }
+
+      const m = appState.trip.members.find(x => x.id === memberId);
+      if (m) {
+        m.active = false;
+        m.leftAt = leftAt;
+        m.leftStop = leftStop;
+        await saveState();
+        renderAll();
+        showToast(`🚪 ${m.name} marked as left at ${leftStop}. Post-exit expenses locked.`);
+      }
+      closeExitModal();
+    });
+
+    async function rejoinMember(memberId) {
+      const m = appState.trip.members.find(x => x.id === memberId);
+      if (!m) return;
+      m.active = true;
+      m.leftAt = null;
+      m.leftStop = null;
+      await saveState();
+      renderAll();
+      showToast(`✅ ${m.name} rejoined the active trip.`);
+    }
+    window.rejoinMember = rejoinMember;
+
+    async function toggleMemberRole(memberId) {
+      if (!isCurrentUserAdmin()) {
+        showToast('🔒 Only a Trip Admin can change member roles.');
+        return;
+      }
+      const m = appState.trip.members.find(x => x.id === memberId);
+      if (!m) return;
+      m.role = m.role === 'Trip Admin' ? 'Member' : 'Trip Admin';
+      await saveState();
+      renderAll();
+      showToast(`🛡️ ${m.name} is now ${m.role}.`);
+    }
+    window.toggleMemberRole = toggleMemberRole;
+
+    // =========================================================================
+    // TAB 3: MULTI-STOP ROUTE PLANNER
+    // =========================================================================
+    document.getElementById('btn-open-add-stop').addEventListener('click', () => {
+      if (!appState.trip) return;
+      if (appState.trip.isClosed) {
+        showToast('🔒 Trip is closed. Route editing is locked.');
+        return;
+      }
+      openStopEditor(-1);
+    });
+
+    document.getElementById('btn-close-stop-editor').addEventListener('click', () => {
+      document.getElementById('stop-editor-box').classList.add('hidden');
+    });
+
+    function openStopEditor(editIdx = -1) {
+      const box = document.getElementById('stop-editor-box');
+      const posSel = document.getElementById('stop-position-select');
+      const stops = appState.trip.stops;
+
+      document.getElementById('edit-stop-index').value = editIdx;
+      document.getElementById('stop-editor-title').textContent =
+        editIdx >= 0 ? `Edit Stop #${editIdx + 1}: ${stops[editIdx].name}` : 'Add / Insert Intermediate Stop';
+
+      let posOptions = '';
+      stops.forEach((s, idx) => {
+        posOptions += `<option value="${idx}">Before "${s.name}" (Position ${idx + 1})</option>`;
+      });
+      posOptions += `<option value="${stops.length}" selected>At End (Position ${stops.length + 1})</option>`;
+      posSel.innerHTML = posOptions;
+      posSel.disabled = editIdx >= 0;
+
+      if (editIdx >= 0) {
+        const st = stops[editIdx];
+        document.getElementById('stop-name-input').value = st.name;
+        document.getElementById('stop-datetime-input').value = st.datetime || '';
+        document.getElementById('stop-duration-input').value = st.duration || '';
+        document.getElementById('stop-notes-input').value = st.notes || '';
+      } else {
+        document.getElementById('stop-name-input').value = '';
+        document.getElementById('stop-datetime-input').value = `${appState.trip.startDate}T12:00`;
+        document.getElementById('stop-duration-input').value = '4 Hours';
+        document.getElementById('stop-notes-input').value = '';
+        if (stops.length >= 2) {
+          posSel.value = String(stops.length - 1);
+        }
+      }
+
+      box.classList.remove('hidden');
+    }
+    window.openStopEditor = openStopEditor;
+
+    document.getElementById('btn-save-stop').addEventListener('click', async () => {
+      const editIdx = Number(document.getElementById('edit-stop-index').value);
+      const name = document.getElementById('stop-name-input').value.trim();
+      const datetime = document.getElementById('stop-datetime-input').value;
+      const duration = document.getElementById('stop-duration-input').value.trim();
+      const notes = document.getElementById('stop-notes-input').value.trim();
+      const insertPos = Number(document.getElementById('stop-position-select').value);
+
+      if (!name) {
+        showToast('⚠️ Please enter a stop name.');
+        return;
+      }
+
+      const stops = appState.trip.stops;
+      if (editIdx >= 0) {
+        stops[editIdx].name = name;
+        stops[editIdx].datetime = datetime;
+        stops[editIdx].duration = duration;
+        stops[editIdx].notes = notes;
+        showToast(`📍 Updated stop "${name}".`);
+      } else {
+        const newStop = {
+          id: uid('stop'),
+          name,
+          datetime,
+          duration,
+          notes,
+          modeToNext: 'Car'
+        };
+        stops.splice(insertPos, 0, newStop);
+        stops.forEach((s, i) => {
+          if (i < stops.length - 1 && !s.modeToNext) s.modeToNext = 'Car';
+          if (i === stops.length - 1) s.modeToNext = null;
+        });
+        showToast(`📍 Added "${name}" to the shared route.`);
+      }
+
+      document.getElementById('stop-editor-box').classList.add('hidden');
+      await saveState();
+      renderAll();
+    });
+
+    async function moveStop(idx, direction) {
+      const stops = appState.trip.stops;
+      const targetIdx = idx + direction;
+      if (targetIdx < 0 || targetIdx >= stops.length) return;
+      const [moved] = stops.splice(idx, 1);
+      stops.splice(targetIdx, 0, moved);
+      stops.forEach((s, i) => {
+        if (i < stops.length - 1 && !s.modeToNext) s.modeToNext = 'Car';
+        if (i === stops.length - 1) s.modeToNext = null;
+      });
+      await saveState();
+      renderAll();
+    }
+    window.moveStop = moveStop;
+
+    async function removeStop(idx) {
+      const stops = appState.trip.stops;
+      if (stops.length <= 2) {
+        showToast('⚠️ A route needs at least a starting location and destination.');
+        return;
+      }
+      const removed = stops.splice(idx, 1)[0];
+      stops[stops.length - 1].modeToNext = null;
+      await saveState();
+      renderAll();
+      showToast(`🗑️ Removed "${removed.name}" from route.`);
+    }
+    window.removeStop = removeStop;
+
+    async function updateLegMode(idx, newMode) {
+      appState.trip.stops[idx].modeToNext = newMode;
+      await saveState();
+      renderAll();
+      showToast(`🚦 Travel mode updated to ${newMode}.`);
+    }
+    window.updateLegMode = updateLegMode;
+
+    // =========================================================================
+    // TAB 4: EXPENSE TRACKING
+    // =========================================================================
+    document.querySelectorAll('.split-type-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        appState.currentSplitType = btn.dataset.splitType;
+        document.querySelectorAll('.split-type-btn').forEach(b => {
+          const active = b.dataset.splitType === appState.currentSplitType;
+          b.className = active
+            ? 'split-type-btn py-2 px-3 rounded-xl text-xs font-bold border border-teal-600 bg-teal-50 text-teal-800'
+            : 'split-type-btn py-2 px-3 rounded-xl text-xs font-bold border border-slate-300 bg-white text-slate-600';
+        });
+        renderExpenseParticipantInputs();
+      });
+    });
+
+    document.getElementById('exp-datetime').addEventListener('change', () => {
+      renderExpenseParticipantInputs();
+    });
+
+    document.getElementById('exp-amount').addEventListener('input', () => {
+      updateExactSumIndicator();
+    });
+
+    function isMemberEligibleAt(member, expenseDatetimeStr) {
+      if (!expenseDatetimeStr) return member.active;
+      const expTime = new Date(expenseDatetimeStr).getTime();
+      if (isNaN(expTime)) return member.active;
+
+      if (member.joinedAt) {
+        const joinTime = new Date(member.joinedAt).getTime();
+        if (!isNaN(joinTime) && expTime < joinTime) return false;
+      }
+      if (member.leftAt) {
+        const leaveTime = new Date(member.leftAt).getTime();
+        if (!isNaN(leaveTime) && expTime > leaveTime) return false;
+      }
+      return true;
+    }
+
+    function renderExpenseParticipantInputs() {
+      if (!appState.trip) return;
+      const container = document.getElementById('exp-participants-list');
+      const expDt = document.getElementById('exp-datetime').value;
+      const adminMode = isCurrentUserAdmin();
+      const isExact = appState.currentSplitType === 'exact';
+
+      document.getElementById('admin-override-hint').textContent = adminMode
+        ? 'Admin can override join/leave filters'
+        : 'Filtered by join/leave time';
+
+      container.innerHTML = appState.trip.members.map(m => {
+        const eligible = isMemberEligibleAt(m, expDt);
+        const disabled = !eligible && !adminMode;
+        const statusTag = !eligible
+          ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">${m.leftAt ? 'Left before expense' : 'Joined after expense'}</span>`
+          : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold">Eligible</span>`;
+
+        return `
+          <div class="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 ${disabled ? 'opacity-50' : ''}">
+            <label class="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer flex-1">
+              <input type="checkbox" class="exp-member-check rounded text-teal-600"
+                data-member-id="${m.id}"
+                ${eligible ? 'checked' : ''}
+                ${disabled ? 'disabled' : ''} />
+              <span class="truncate">${m.name}</span>
+              ${statusTag}
+            </label>
+            ${isExact ? `
+              <input type="number" step="0.01" min="0" placeholder="0.00"
+                data-exact-member-id="${m.id}"
+                ${disabled ? 'disabled' : ''}
+                oninput="updateExactSumIndicator()"
+                class="exp-exact-input w-20 rounded border border-slate-300 px-2 py-1 text-xs text-right font-mono" />
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('exact-sum-indicator').classList.toggle('hidden', !isExact);
+      updateExactSumIndicator();
+    }
+
+    function updateExactSumIndicator() {
+      if (appState.currentSplitType !== 'exact') return;
+      const targetAmt = Number(document.getElementById('exp-amount').value || 0);
+      let assigned = 0;
+      document.querySelectorAll('.exp-exact-input').forEach(inp => {
+        const mId = inp.dataset.exactMemberId;
+        const cb = document.querySelector(`.exp-member-check[data-member-id="${mId}"]`);
+        if (cb && cb.checked) {
+          assigned += Number(inp.value || 0);
+        }
+      });
+
+      const el = document.getElementById('exact-sum-value');
+      const diff = Math.round((targetAmt - assigned) * 100) / 100;
+      el.textContent = `${formatMoney(assigned)} / ${formatMoney(targetAmt)} ${diff === 0 ? '✅' : `(Diff: ${formatMoney(diff)})`}`;
+      el.className = diff === 0 ? 'text-emerald-700 font-bold' : 'text-rose-600 font-bold';
+    }
+    window.updateExactSumIndicator = updateExactSumIndicator;
+
+    document.getElementById('add-expense-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!appState.trip) return;
+      if (appState.trip.isClosed) {
+        showToast('🔒 Trip is closed. Reopen it to record new expenses.');
+        return;
+      }
+
+      const title = document.getElementById('exp-title').value.trim();
+      const amount = Number(document.getElementById('exp-amount').value);
+      const category = document.getElementById('exp-category').value;
+      const datetime = document.getElementById('exp-datetime').value;
+      const paidBy = document.getElementById('exp-paid-by').value;
+      const isFixedAdvance = document.getElementById('exp-is-fixed').checked;
+
+      if (!title || isNaN(amount) || amount <= 0 || !datetime || !paidBy) {
+        showToast('⚠️ Please complete all required expense fields.');
+        return;
+      }
+
+      const selectedIds = [];
+      document.querySelectorAll('.exp-member-check:checked').forEach(cb => {
+        selectedIds.push(cb.dataset.memberId);
+      });
+
+      if (selectedIds.length === 0) {
+        showToast('⚠️ Select at least one person to split this expense.');
+        return;
+      }
+
+      let splits = {};
+      if (appState.currentSplitType === 'equal') {
+        splits = computeExactEqualSplits(amount, selectedIds);
+      } else {
+        let sumCents = 0;
+        const targetCents = Math.round(amount * 100);
+        selectedIds.forEach(mId => {
+          const inp = document.querySelector(`.exp-exact-input[data-exact-member-id="${mId}"]`);
+          const val = Number(inp?.value || 0);
+          const cents = Math.round(val * 100);
+          splits[mId] = cents / 100;
+          sumCents += cents;
+        });
+
+        if (sumCents !== targetCents) {
+          showToast(`⚠️ Exact split amounts (${formatMoney(sumCents / 100)}) must equal the total (${formatMoney(amount)}).`);
+          return;
+        }
+      }
+
+      appState.trip.expenses.unshift({
+        id: uid('exp'),
+        title,
+        amount: Math.round(amount * 100) / 100,
+        category,
+        datetime,
+        paidBy,
+        isFixedAdvance,
+        splitType: appState.currentSplitType,
+        splits
+      });
+
+      await saveState();
+      renderAll();
+      document.getElementById('exp-title').value = '';
+      document.getElementById('exp-amount').value = '';
+      document.getElementById('exp-is-fixed').checked = false;
+      showToast(`💸 Added "${title}" (${formatMoney(amount)}).`);
+    });
+
+    async function deleteExpense(expId) {
+      if (appState.trip.isClosed) {
+        showToast('🔒 Trip is closed. Expenses cannot be deleted.');
+        return;
+      }
+      appState.trip.expenses = appState.trip.expenses.filter(x => x.id !== expId);
+      await saveState();
+      renderAll();
+      showToast('🗑️ Expense removed.');
+    }
+    window.deleteExpense = deleteExpense;
+
+    // =========================================================================
+    // TAB 5: CLOSE TRIP, CHARTS & MINIMIZED SETTLEMENT PLAN
+    // =========================================================================
+    async function toggleTripClosed() {
+      if (!appState.trip) return;
+      appState.trip.isClosed = !appState.trip.isClosed;
+      await saveState();
+      renderAll();
+      if (appState.trip.isClosed) {
+        switchTab('settlement');
+        showToast('🏁 Trip closed! Final settlement and analytics generated.');
+      } else {
+        showToast('🔓 Trip reopened for further edits and expenses.');
+      }
+    }
+
+    document.getElementById('btn-toggle-close-trip').addEventListener('click', toggleTripClosed);
+    document.getElementById('btn-close-trip-from-expenses').addEventListener('click', () => {
+      if (!appState.trip.isClosed) {
+        toggleTripClosed();
+      } else {
+        switchTab('settlement');
+      }
+    });
+
+    async function toggleSettledCheck(txId) {
+      appState.settledCheckmarks[txId] = !appState.settledCheckmarks[txId];
+      await saveState();
+      renderSettlementAndCharts();
+    }
+    window.toggleSettledCheck = toggleSettledCheck;
+
+    // =========================================================================
+    // RENDERING PIPELINE
+    // =========================================================================
+    function renderAll() {
+      const trip = appState.trip;
+      const hasTrip = Boolean(trip);
+
+      document.getElementById('sync-mode-badge').textContent = isFirebaseConfigured
+        ? '☁️ Live Cloud Sync Active'
+        : '💾 Local Mode';
+
+      document.getElementById('live-balances-bar').classList.toggle('hidden', !hasTrip);
+      document.getElementById('user-switcher-wrap').classList.toggle('hidden', !hasTrip);
+      if (hasTrip) {
+        document.getElementById('user-switcher-wrap').classList.add('flex');
+      }
+
+      if (!hasTrip) {
+        document.getElementById('header-trip-subtitle').textContent =
+          'Register a new tour, enter a join code, or load the demo trip';
+        return;
+      }
+
+      const statusBadge = document.getElementById('trip-status-badge');
+      statusBadge.textContent = trip.isClosed ? 'Closed & Settled' : 'Active Trip';
+      statusBadge.className = trip.isClosed
+        ? 'text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400/25 text-amber-100 border border-amber-300/40'
+        : 'text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-100 border border-emerald-300/30';
+
+      document.getElementById('header-trip-subtitle').textContent =
+        `${trip.name} • ${trip.origin} → ${trip.destination} (${trip.currency}) • Code: ${trip.joinCode}`;
+
+      document.getElementById('badge-members').textContent = trip.members.length;
+      document.getElementById('badge-stops').textContent = trip.stops.length;
+      document.getElementById('badge-expenses').textContent = (trip.expenses || []).length;
+
+      const userSel = document.getElementById('active-user-select');
+      userSel.innerHTML = trip.members
+        .map(m => `<option value="${m.id}" ${m.id === appState.activeUserId ? 'selected' : ''}>${m.name} (${m.role})</option>`)
+        .join('');
+
+      document.getElementById('registration-card-wrap').classList.add('hidden');
+      document.getElementById('confirmation-card-wrap').classList.remove('hidden');
+
+      const admin = trip.members[0];
+      document.getElementById('conf-trip-title').textContent = trip.name;
+      document.getElementById('conf-join-code').textContent = trip.joinCode;
+      document.getElementById('conf-name').textContent = `${admin.name} (${admin.role})`;
+      document.getElementById('conf-age-gender').textContent = `${admin.age} yrs • ${admin.gender}`;
+      document.getElementById('conf-currency').textContent = `${trip.currency} (${CURRENCY_SYMBOLS[trip.currency]})`;
+      document.getElementById('conf-origin').textContent = trip.origin;
+      document.getElementById('conf-destination').textContent = trip.destination;
+      document.getElementById('conf-dates').textContent = `${trip.startDate} → ${trip.endDate}`;
+      document.getElementById('conf-stopovers').textContent =
+        trip.stops.length > 2 ? trip.stops.slice(1, -1).map(s => s.name).join(' → ') : 'Direct route (no intermediate stopovers yet)';
+      document.getElementById('conf-share-link').value = trip.shareUrl;
+
+      const summary = calculateFinancialSummary();
+      const balList = document.getElementById('live-balances-list');
+      balList.innerHTML = Object.values(summary.stats).map(s => {
+        const isPos = s.net > 0.005;
+        const isNeg = s.net < -0.005;
+        const pillClass = isPos
+          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+          : isNeg
+            ? 'bg-rose-50 text-rose-800 border-rose-200'
+            : 'bg-slate-100 text-slate-600 border-slate-200';
+        const label = isPos
+          ? `gets +${formatMoney(s.net)}`
+          : isNeg
+            ? `owes ${formatMoney(Math.abs(s.net))}`
+            : `settled`;
+        return `
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold ${pillClass}">
+            <span>${s.member.name}</span>
+            <span class="opacity-75">•</span>
+            <span>${label}</span>
+          </span>
+        `;
+      }).join('');
+
+      renderGroupTab();
+      renderRouteTab();
+      renderExpensesTab(summary);
+      renderSettlementAndCharts();
+    }
+
+    function renderGroupTab() {
+      const trip = appState.trip;
+      document.getElementById('group-join-code-pill').textContent = `Code: ${trip.joinCode}`;
+
+      const joinStopSel = document.getElementById('join-stop-select');
+      joinStopSel.innerHTML = trip.stops.map(s => `<option value="${s.name}">${s.name}</option>`).join('');
+      if (!document.getElementById('join-datetime').value) {
+        document.getElementById('join-datetime').value = `${trip.startDate}T10:00`;
+      }
+
+      const container = document.getElementById('members-list-container');
+      container.innerHTML = trip.members.map(m => {
+        const isAdmin = m.role === 'Trip Admin';
+        return `
+          <div class="p-4 rounded-xl border ${m.active ? 'border-slate-200 bg-white' : 'border-rose-200 bg-rose-50/40'} flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-bold text-sm text-slate-900">${m.name}</span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${isAdmin ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}">
+                  ${m.role}
+                </span>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${m.active ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                  ${m.active ? '● Active on Trip' : '● Left / Inactive'}
+                </span>
+              </div>
+              <div class="text-xs text-slate-500">
+                ${m.age} yrs • ${m.gender} • Joined at <strong>${m.joinedStop}</strong> (${formatDateTime(m.joinedAt)})
+              </div>
+              ${!m.active ? `
+                <div class="text-xs font-semibold text-rose-700">
+                  🚪 Exited at <strong>${m.leftStop}</strong> on ${formatDateTime(m.leftAt)} (Excluded from subsequent expenses)
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="toggleMemberRole('${m.id}')"
+                class="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700">
+                Switch Role
+              </button>
+              ${m.active ? `
+                <button type="button" onclick="openExitModal('${m.id}')"
+                  class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold">
+                  Exit Trip
+                </button>
+              ` : `
+                <button type="button" onclick="rejoinMember('${m.id}')"
+                  class="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold">
+                  Rejoin
+                </button>
+              `}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderRouteTab() {
+      const trip = appState.trip;
+      const container = document.getElementById('route-timeline-container');
+      const modes = Object.keys(MODE_ICONS);
+
+      container.innerHTML = trip.stops.map((stop, idx) => {
+        const isFirst = idx === 0;
+        const isLast = idx === trip.stops.length - 1;
+        const joinersHere = trip.members.filter(m => m.joinedStop === stop.name);
+        const leaversHere = trip.members.filter(m => !m.active && m.leftStop === stop.name);
+
+        return `
+          <div class="relative">
+            <div class="flex items-start gap-3 sm:gap-4">
+              <div class="flex flex-col items-center">
+                <div class="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs shadow-sm border-2 ${
+                  isFirst ? 'bg-emerald-600 text-white border-emerald-200'
+                  : isLast ? 'bg-rose-600 text-white border-rose-200'
+                  : 'bg-sky-700 text-white border-sky-200'
+                }">
+                  ${idx + 1}
+                </div>
+              </div>
+
+              <div class="flex-1 bg-slate-50/90 hover:bg-slate-50 border border-slate-200 rounded-xl p-4 transition">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-xs font-bold uppercase tracking-wider ${
+                        isFirst ? 'text-emerald-700' : isLast ? 'text-rose-700' : 'text-sky-700'
+                      }">
+                        ${isFirst ? 'Origin' : isLast ? 'Final Destination' : `Stopover #${idx}`}
+                      </span>
+                      <h4 class="text-base font-bold text-slate-900">${stop.name}</h4>
+                      ${stop.duration ? `<span class="text-[11px] bg-white border border-slate-200 px-2 py-0.5 rounded-full text-slate-600 font-medium">⏱️ ${stop.duration}</span>` : ''}
+                    </div>
+                    <p class="text-xs text-slate-500 mt-1">
+                      📅 Planned: <strong>${formatDateTime(stop.datetime)}</strong>
+                      ${stop.notes ? ` • 📝 ${stop.notes}` : ''}
+                    </p>
+                    <div class="flex flex-wrap gap-1.5 mt-2">
+                      ${joinersHere.map(m => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">👋 ${m.name} joined</span>`).join('')}
+                      ${leaversHere.map(m => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-medium">🚪 ${m.name} exited</span>`).join('')}
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-1">
+                    <button type="button" onclick="moveStop(${idx}, -1)" ${isFirst ? 'disabled' : ''} title="Move Up"
+                      class="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-xs">
+                      ↑
+                    </button>
+                    <button type="button" onclick="moveStop(${idx}, 1)" ${isLast ? 'disabled' : ''} title="Move Down"
+                      class="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-30 text-xs">
+                      ↓
+                    </button>
+                    <button type="button" onclick="openStopEditor(${idx})"
+                      class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700">
+                      Edit
+                    </button>
+                    <button type="button" onclick="removeStop(${idx})"
+                      class="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700">
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            ${!isLast ? `
+              <div class="ml-4 pl-6 py-3 border-l-2 border-dashed border-teal-400 flex flex-wrap items-center gap-2">
+                <span class="text-xs font-semibold text-slate-500">
+                  Leg ${idx + 1} (${stop.name} → ${trip.stops[idx + 1].name}):
+                </span>
+                <select onchange="updateLegMode(${idx}, this.value)"
+                  class="rounded-lg border border-teal-300 bg-teal-50/70 px-2.5 py-1 text-xs font-bold text-teal-900 focus:outline-none">
+                  ${modes.map(mode => `
+                    <option value="${mode}" ${stop.modeToNext === mode ? 'selected' : ''}>
+                      ${MODE_ICONS[mode]} ${mode}
+                    </option>
+                  `).join('')}
+                </select>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderExpensesTab(summary) {
+      const trip = appState.trip;
+      document.getElementById('expense-currency-badge').textContent = `${trip.currency} (${CURRENCY_SYMBOLS[trip.currency]})`;
+
+      const paidBySel = document.getElementById('exp-paid-by');
+      const prevPaidBy = paidBySel.value;
+      paidBySel.innerHTML = trip.members
+        .map(m => `<option value="${m.id}" ${m.id === prevPaidBy ? 'selected' : ''}>${m.name}</option>`)
+        .join('');
+
+      if (!document.getElementById('exp-datetime').value) {
+        document.getElementById('exp-datetime').value = `${trip.startDate}T14:00`;
+      }
+
+      renderExpenseParticipantInputs();
+
+      const spendCards = document.getElementById('member-spend-cards');
+      spendCards.innerHTML = Object.values(summary.stats).map(s => {
+        const m = s.member;
+        return `
+          <div class="p-3.5 rounded-xl border ${m.active ? 'border-slate-200 bg-slate-50/60' : 'border-rose-200 bg-rose-50/40'}">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sm text-slate-900">${m.name}</span>
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${m.active ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                ${m.active ? 'Active' : `Exited @ ${m.leftStop}`}
+              </span>
+            </div>
+            <div class="mt-2 grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <span class="text-slate-400 block">${m.active ? 'Total Expenses' : 'Final Exit Expenses'}</span>
+                <span class="font-extrabold text-slate-800">${formatMoney(s.consumed)}</span>
+              </div>
+              <div>
+                <span class="text-slate-400 block">Total Paid</span>
+                <span class="font-bold text-teal-700">${formatMoney(s.paid)}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('ledger-total-pill').textContent = `Total: ${formatMoney(summary.totalCost)}`;
+      const ledgerList = document.getElementById('expense-ledger-list');
+
+      if (!trip.expenses || trip.expenses.length === 0) {
+        ledgerList.innerHTML = `
+          <div class="text-center py-8 text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+            No expenses recorded yet. Add your first stay, transport, or food expense on the left.
+          </div>
+        `;
+        return;
+      }
+
+      const memberMap = Object.fromEntries(trip.members.map(m => [m.id, m.name]));
+      ledgerList.innerHTML = trip.expenses.map(exp => {
+        const splitBadges = Object.entries(exp.splits || {}).map(([mId, share]) =>
+          `<span class="text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded">${memberMap[mId] || 'Member'}: ${formatMoney(share)}</span>`
+        ).join('');
+
+        return `
+          <div class="p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 transition space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-xs font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">${exp.category}</span>
+                  <h4 class="font-bold text-sm text-slate-900">${exp.title}</h4>
+                  ${exp.isFixedAdvance ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Advance / Fixed</span>` : ''}
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">
+                  Paid by <strong>${memberMap[exp.paidBy] || 'Unknown'}</strong> • ${formatDateTime(exp.datetime)} • ${exp.splitType === 'equal' ? 'Equal Split' : 'Exact Split'}
+                </p>
+              </div>
+              <div class="text-right flex items-center gap-2">
+                <span class="font-extrabold text-sm text-slate-900">${formatMoney(exp.amount)}</span>
+                <button type="button" onclick="deleteExpense('${exp.id}')" title="Delete Expense"
+                  class="text-slate-400 hover:text-rose-600 text-xs px-1">
+                  🗑️
+                </button>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100">
+              ${splitBadges}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderSettlementAndCharts() {
+      const trip = appState.trip;
+      if (!trip) return;
+      const summary = calculateFinancialSummary();
+
+      const btnToggle = document.getElementById('btn-toggle-close-trip');
+      const desc = document.getElementById('settlement-banner-desc');
+      if (trip.isClosed) {
+        btnToggle.textContent = '🔓 Reopen Trip';
+        btnToggle.className = 'px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-900 text-xs sm:text-sm font-bold shadow transition';
+        desc.textContent = 'This trip is officially CLOSED. Expenses and members are locked. Follow the minimized transfer plan below to settle up.';
+      } else {
+        btnToggle.textContent = '🏁 Close Trip & Lock Final Settlement';
+        btnToggle.className = 'px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow transition';
+        desc.textContent = 'Live preview of end-of-trip analytics and debt simplification. Click "Close Trip" when the journey concludes.';
+      }
+
+      const memberCount = trip.members.length || 1;
+      const avgSpend = summary.totalCost / memberCount;
+      const sortedCats = Object.entries(summary.categoryTotals).sort((a, b) => b[1] - a[1]);
+      const topCat = sortedCats[0] ? `${sortedCats[0][0]} (${formatMoney(sortedCats[0][1])})` : '—';
+
+      document.getElementById('kpi-total-cost').textContent = formatMoney(summary.totalCost);
+      document.getElementById('kpi-per-person').textContent = formatMoney(avgSpend);
+      document.getElementById('kpi-top-category').textContent = topCat;
+      document.getElementById('kpi-tx-count').textContent = `${summary.transactions.length} transfers`;
+
+      const tbody = document.getElementById('settlement-comparison-tbody');
+      tbody.innerHTML = Object.values(summary.stats).map(s => {
+        const netClass = s.net > 0.005 ? 'text-emerald-700 font-bold' : s.net < -0.005 ? 'text-rose-600 font-bold' : 'text-slate-500';
+        return `
+          <tr>
+            <td class="py-2.5 font-semibold text-slate-800">${s.member.name}</td>
+            <td class="py-2.5">
+              <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${s.member.active ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">
+                ${s.member.active ? 'Active' : `Left @ ${s.member.leftStop}`}
+              </span>
+            </td>
+            <td class="py-2.5 text-right font-mono">${formatMoney(s.paid)}</td>
+            <td class="py-2.5 text-right font-mono">${formatMoney(s.consumed)}</td>
+            <td class="py-2.5 text-right font-mono ${netClass}">${s.net > 0 ? '+' : ''}${formatMoney(s.net)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      const txList = document.getElementById('settlement-transactions-list');
+      if (summary.transactions.length === 0) {
+        txList.innerHTML = `
+          <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold text-center">
+            🎉 All balances are completely settled! No transfers needed.
+          </div>
+        `;
+      } else {
+        txList.innerHTML = summary.transactions.map(tx => {
+          const done = Boolean(appState.settledCheckmarks[tx.id]);
+          return `
+            <div class="p-3.5 rounded-xl border ${done ? 'border-emerald-300 bg-emerald-50/50 opacity-75' : 'border-slate-200 bg-slate-50'} flex items-center justify-between gap-2">
+              <div class="text-xs">
+                <div class="font-bold text-slate-900 ${done ? 'line-through' : ''}">
+                  <span class="text-rose-700">${tx.fromName}</span>
+                  <span class="mx-1.5 text-slate-400">pays →</span>
+                  <span class="text-emerald-700">${tx.toName}</span>
+                </div>
+                <div class="text-sm font-extrabold text-slate-900 mt-0.5">${formatMoney(tx.amount)}</div>
+              </div>
+              <button type="button" onclick="toggleSettledCheck('${tx.id}')"
+                class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                  done
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }">
+                ${done ? '✓ Paid' : 'Mark Paid'}
+              </button>
+            </div>
+          `;
+        }).join('');
+      }
+
+      if (!document.getElementById('tab-settlement').classList.contains('hidden')) {
+        renderCharts(summary);
+      }
+    }
+
+    function renderCharts(summary) {
+      if (typeof Chart === 'undefined') return;
+
+      const catLabels = Object.keys(summary.categoryTotals);
+      const catData = Object.values(summary.categoryTotals);
+      const catColors = catLabels.map(c => CATEGORY_COLORS[c] || '#0d9488');
+
+      if (categoryChartInstance) categoryChartInstance.destroy();
+      const ctxCat = document.getElementById('chart-category').getContext('2d');
+      categoryChartInstance = new Chart(ctxCat, {
+        type: 'doughnut',
+        data: {
+          labels: catLabels.length ? catLabels : ['No Expenses'],
+          datasets: [{
+            data: catData.length ? catData : [1],
+            backgroundColor: catData.length ? catColors : ['#e2e8f0'],
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'right', labels: { boxWidth: 12, font: { size: 11 } } }
+          }
+        }
+      });
+
+      const sortedDays = Object.keys(summary.dailyTotals).sort();
+      const dayValues = sortedDays.map(d => summary.dailyTotals[d]);
+
+      if (dailyChartInstance) dailyChartInstance.destroy();
+      const ctxDay = document.getElementById('chart-daily').getContext('2d');
+      dailyChartInstance = new Chart(ctxDay, {
+        type: 'line',
+        data: {
+          labels: sortedDays.length ? sortedDays : ['Day 1'],
+          datasets: [{
+            label: `Daily Spend (${appState.trip.currency})`,
+            data: dayValues.length ? dayValues : [0],
+            borderColor: '#0284c7',
+            backgroundColor: 'rgba(2, 132, 199, 0.12)',
+            fill: true,
+            tension: 0.3,
+            pointRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: { beginAtZero: true, ticks: { font: { size: 11 } } },
+            x: { ticks: { font: { size: 11 } } }
+          }
+        }
+      });
+
+      const memberStats = Object.values(summary.stats);
+      if (paidConsumedChartInstance) paidConsumedChartInstance.destroy();
+      const ctxBar = document.getElementById('chart-paid-consumed').getContext('2d');
+      paidConsumedChartInstance = new Chart(ctxBar, {
+        type: 'bar',
+        data: {
+          labels: memberStats.map(s => s.member.name),
+          datasets: [
+            {
+              label: 'Total Paid',
+              data: memberStats.map(s => s.paid),
+              backgroundColor: '#0d9488',
+              borderRadius: 6
+            },
+            {
+              label: 'Actually Consumed',
+              data: memberStats.map(s => s.consumed),
+              backgroundColor: '#f59e0b',
+              borderRadius: 6
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } } },
+          scales: {
+            y: { beginAtZero: true, ticks: { font: { size: 11 } } },
+            x: { ticks: { font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // HEADER CONTROLS & SAMPLE DEMO DATA LOADER
+    // =========================================================================
+    document.getElementById('active-user-select').addEventListener('change', async (e) => {
+      appState.activeUserId = e.target.value;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (_) {}
+      renderAll();
+      const u = getCurrentUser();
+      showToast(`👤 Switched view to ${u.name} (${u.role})`);
+    });
+
+    document.getElementById('btn-sync-state').addEventListener('click', async () => {
+      const ok = await loadState();
+      if (ok) {
+        renderAll();
+        showToast('🔄 Latest shared trip state synced!');
+      } else {
+        showToast('ℹ️ No saved trip state found yet.');
+      }
+    });
+
+    document.getElementById('btn-load-demo').addEventListener('click', async () => {
+      const m1 = 'mem_aarav';
+      const m2 = 'mem_priya';
+      const m3 = 'mem_rohan';
+      const m4 = 'mem_neha';
+
+      appState.trip = {
+        id: 'trip_demo_rajasthan',
+        name: 'Rajasthan Heritage & Lakes Circuit',
+        currency: 'INR',
+        origin: 'New Delhi',
+        destination: 'Udaipur',
+        stopovers: ['Jaipur', 'Pushkar'],
+        startDate: '2026-12-12',
+        endDate: '2026-12-16',
+        joinCode: 'TRIP-8421',
+        shareUrl: `${window.location.origin}${window.location.pathname}?join=TRIP-8421`,
+        isClosed: false,
+        members: [
+          { id: m1, name: 'Aarav Sharma', age: 22, gender: 'Male', role: 'Trip Admin', joinedAt: '2026-12-12T07:00', joinedStop: 'New Delhi', leftAt: null, leftStop: null, active: true },
+          { id: m2, name: 'Priya Verma', age: 21, gender: 'Female', role: 'Member', joinedAt: '2026-12-12T07:00', joinedStop: 'New Delhi', leftAt: null, leftStop: null, active: true },
+          { id: m3, name: 'Rohan Mehta', age: 23, gender: 'Male', role: 'Member', joinedAt: '2026-12-13T11:00', joinedStop: 'Jaipur', leftAt: null, leftStop: null, active: true },
+          { id: m4, name: 'Neha Kapoor', age: 22, gender: 'Female', role: 'Member', joinedAt: '2026-12-12T07:00', joinedStop: 'New Delhi', leftAt: '2026-12-14T18:00', leftStop: 'Pushkar', active: false }
+        ],
+        stops: [
+          { id: 'stop_1', name: 'New Delhi', datetime: '2026-12-12T07:00', duration: 'Origin', notes: 'Assemble at New Delhi Railway Station', modeToNext: 'Train' },
+          { id: 'stop_2', name: 'Jaipur', datetime: '2026-12-12T12:30', duration: '1 Night', notes: 'Amber Fort, Hawa Mahal & Rohan joins the group', modeToNext: 'Cab' },
+          { id: 'stop_3', name: 'Pushkar', datetime: '2026-12-13T15:00', duration: '1 Night', notes: 'Lake sunset walk; Neha exits after evening dinner', modeToNext: 'Car' },
+          { id: 'stop_4', name: 'Udaipur', datetime: '2026-12-15T13:00', duration: 'Final Destination', notes: 'City Palace, Lake Pichola boat ride & closing settlement', modeToNext: null }
+        ],
+        expenses: [
+          { id: 'exp_1', title: 'Shatabdi Train Tickets (Delhi → Jaipur)', amount: 3600, category: 'Transport', datetime: '2026-12-12T07:30', paidBy: m1, isFixedAdvance: true, splitType: 'equal', splits: computeExactEqualSplits(3600, [m1, m2, m4]) },
+          { id: 'exp_2', title: 'Jaipur Haveli Boutique Stay', amount: 6400, category: 'Stay', datetime: '2026-12-13T12:00', paidBy: m2, isFixedAdvance: false, splitType: 'equal', splits: computeExactEqualSplits(6400, [m1, m2, m3, m4]) },
+          { id: 'exp_3', title: 'Pushkar Rooftop Dinner & Camel Safari', amount: 2800, category: 'Activities', datetime: '2026-12-14T16:30', paidBy: m3, isFixedAdvance: false, splitType: 'equal', splits: computeExactEqualSplits(2800, [m1, m2, m3, m4]) },
+          { id: 'exp_4', title: 'Udaipur Lakefront Villa & Boat Ride (Post-Neha Exit)', amount: 7500, category: 'Stay', datetime: '2026-12-15T14:00', paidBy: m1, isFixedAdvance: false, splitType: 'equal', splits: computeExactEqualSplits(7500, [m1, m2, m3]) }
+        ]
+      };
+
+      appState.activeUserId = m1;
+      appState.settledCheckmarks = {};
+      await saveState();
+      subscribeToCloudTrip('TRIP-8421');
+      renderAll();
+      switchTab('expenses');
+      showToast('✨ Loaded demo trip with late joiner (Rohan) and early leaver (Neha)!');
+    });
+
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', async () => {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      document.getElementById('reg-start-date').value = todayIso;
+
+      document.getElementById('sync-mode-badge').textContent = isFirebaseConfigured
+        ? '☁️ Live Cloud Sync Active'
+        : '💾 Local Mode';
+
+      const loaded = await loadState();
+      if (loaded) {
+        renderAll();
+      }
+    });
+  </script>
+</body>
+</html>
